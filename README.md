@@ -8,16 +8,6 @@ This branch (`simba`) hosts the **safEvac** web platform (FastAPI + React/Vite +
 
 ---
 
-## Screenshots (Website & Civilian App)
-
-### Research & Simulation Website (`https://safevac-ui.vercel.app/`)
-![safEvac Research Website](docs/screenshots/safevac-website.png)
-
-### Civilian Flood Evacuation App (`https://safevac-ui.vercel.app/?mode=app`)
-![safEvac Civilian App](docs/screenshots/safevac-app.png)
-
----
-
 ## Summary of Changes Made on `simba`
 
 ### 1. Interactive Spatial Map & Dual Viewpoints (MapLibre GL JS)
