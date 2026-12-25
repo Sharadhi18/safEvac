@@ -420,18 +420,23 @@ export function AssamTwin() {
   // Keep GPS live continuously in the background so the companion pin follows your device,
   // while NEVER pulling/redirecting the map camera back to you when browsing other places!
   useEffect(() => {
+    let cancelled = false;
+    // In App Mode, immediately resolve network location in parallel so the map opens
+    // on your live region right away instead of sitting on Assam waiting for GPS timeout.
+    if (isAppMode && !hasInitialGpsCenterRef.current) {
+      void fetchApproxIpLocation().then((approx) => {
+        if (cancelled || !approx) return;
+        setDeviceLocation((prev) => prev ?? approx);
+        if (!hasInitialGpsCenterRef.current) {
+          hasInitialGpsCenterRef.current = true;
+          setRecenterGpsNonce(Date.now());
+        }
+      });
+    }
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      if (isAppMode) {
-        void fetchApproxIpLocation().then((approx) => {
-          if (!approx) return;
-          setDeviceLocation((prev) => prev ?? approx);
-          if (!hasInitialGpsCenterRef.current) {
-            hasInitialGpsCenterRef.current = true;
-            setRecenterGpsNonce(Date.now());
-          }
-        });
-      }
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -447,21 +452,13 @@ export function AssamTwin() {
           setRecenterGpsNonce(Date.now());
         }
       },
-      () => {
-        if (isAppMode && !hasInitialGpsCenterRef.current) {
-          void fetchApproxIpLocation().then((approx) => {
-            if (!approx) return;
-            setDeviceLocation((prev) => prev ?? approx);
-            if (!hasInitialGpsCenterRef.current) {
-              hasInitialGpsCenterRef.current = true;
-              setRecenterGpsNonce(Date.now());
-            }
-          });
-        }
-      },
+      () => {},
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
-    return () => navigator.geolocation.clearWatch(watchId);
+    return () => {
+      cancelled = true;
+      navigator.geolocation.clearWatch(watchId);
+    };
   }, [isAppMode, fetchApproxIpLocation]);
 
   useEffect(() => {
