@@ -1280,11 +1280,16 @@ export function AssamMap({
   }, [isAppMode, deviceLocation, mapReady, characterSpeaking, characterBubbleText, voiceEnabled, simState, activeAlt]);
 
   // Smoothly center on GPS ONLY on initial App lock or explicit GPS button tap — never pull user back while browsing!
+  const hasAutoCenteredOnGpsRef = useRef(false);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !readyRef.current || !deviceLocation || !recenterGpsNonce) return;
-    if (recenterGpsNonce === lastRecenterNonceRef.current) return;
-    lastRecenterNonceRef.current = recenterGpsNonce;
+    if (!map || !readyRef.current || !deviceLocation) return;
+    const isExplicitRecenter =
+      Boolean(recenterGpsNonce) && recenterGpsNonce !== lastRecenterNonceRef.current;
+    const isFirstAppAutoCenter = isAppMode && !hasAutoCenteredOnGpsRef.current;
+    if (!isExplicitRecenter && !isFirstAppAutoCenter) return;
+    if (recenterGpsNonce) lastRecenterNonceRef.current = recenterGpsNonce;
+    hasAutoCenteredOnGpsRef.current = true;
     map.easeTo({
       center: [deviceLocation.lon, deviceLocation.lat],
       zoom: Math.max(map.getZoom(), 14.5),
@@ -1292,7 +1297,7 @@ export function AssamMap({
       duration: 900,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recenterGpsNonce, deviceLocation, mapReady]);
+  }, [recenterGpsNonce, deviceLocation, mapReady, isAppMode]);
 
   useEffect(() => {
     const map = mapRef.current;
