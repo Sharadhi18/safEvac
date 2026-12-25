@@ -314,129 +314,58 @@ export function AssamTwin() {
     []
   );
 
-  const fetchApproxIpLocation = useCallback(async (): Promise<DeviceLocationPoint | null> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
-    try {
-      const resp = await fetch("https://ipwho.is/", {
-        signal: controller.signal,
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as { success?: boolean; latitude?: number; longitude?: number };
-        const lat = Number(data.latitude);
-        const lon = Number(data.longitude);
-        if (data.success !== false && Number.isFinite(lat) && Number.isFinite(lon)) {
-          return { lat, lon, accuracy: 2500 };
-        }
-      }
-      const resp2 = await fetch("https://get.geojs.io/v1/ip/geo.json", {
-        signal: controller.signal,
-      });
-      if (!resp2.ok) return null;
-      const data2 = (await resp2.json()) as { latitude?: string; longitude?: string };
-      const lat2 = Number(data2.latitude);
-      const lon2 = Number(data2.longitude);
-      if (!Number.isFinite(lat2) || !Number.isFinite(lon2)) return null;
-      return { lat: lat2, lon: lon2, accuracy: 5000 };
-    } catch {
-      return null;
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }, []);
-
   const detectDeviceLocation = useCallback(
     (autoRouteAfter = true) => {
       const intentToken = ++focusIntentRef.current;
-      const applyResolvedLocation = (
-        pt: DeviceLocationPoint,
-        notice: string,
-        originLabel: string
-      ) => {
-        setLocating(false);
-        setDeviceLocation(pt);
-        // Prevent snap-back: if the user clicked Assam or panned away while GPS was locking,
-        // keep their chosen location focused and do not pull the camera back!
-        if (focusIntentRef.current !== intentToken) {
-          return;
-        }
-        setFocusSource("gps");
-        setRecenterGpsNonce(Date.now());
-        setLocationNotice(notice);
-        if (autoRouteAfter) {
-          triggerGuidedRoute(pt.lat, pt.lon, originLabel);
-        }
-      };
-
-      const runFallback = async (errCode?: number) => {
-        const approx = await fetchApproxIpLocation();
-        if (approx) {
-          applyResolvedLocation(
-            approx,
-            "Network location active (enable OS/browser GPS for metre-level accuracy)",
-            "Your approximate location"
-          );
-          return;
-        }
-        setLocating(false);
-        if (focusIntentRef.current !== intentToken) {
-          return;
-        }
-        setLocationNotice(
-          errCode === 1
-            ? "Location permission denied — you can still browse the map and tap any location."
-            : "Could not lock GPS right now — you can still browse any location on the map."
-        );
-      };
-
-      setLocating(true);
-      setLocationNotice("");
       if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-        void runFallback();
+        setLocationNotice("Geolocation not supported on this device.");
         return;
       }
+      setLocating(true);
+      setLocationNotice("");
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          setLocating(false);
           const pt: DeviceLocationPoint = {
             lat: pos.coords.latitude,
             lon: pos.coords.longitude,
             accuracy: Math.round(pos.coords.accuracy),
           };
-          applyResolvedLocation(
-            pt,
-            `Device GPS active (±${pt.accuracy ?? 0} m)`,
-            "Your device location"
-          );
+          setDeviceLocation(pt);
+          // Prevent snap-back: if the user clicked Assam or panned away while GPS was locking,
+          // keep their chosen location focused and do not pull the camera back!
+          if (focusIntentRef.current !== intentToken) {
+            return;
+          }
+          setFocusSource("gps");
+          setRecenterGpsNonce(Date.now());
+          setLocationNotice(`Device GPS active (±${pt.accuracy ?? 0} m)`);
+          if (autoRouteAfter) {
+            triggerGuidedRoute(pt.lat, pt.lon, "Your device location");
+          }
         },
         (err) => {
-          void runFallback(err.code);
+          setLocating(false);
+          if (focusIntentRef.current !== intentToken) {
+            return;
+          }
+          setLocationNotice(
+            err.code === 1
+              ? "Location permission denied — you can still browse the map and tap any location."
+              : "Could not lock GPS right now — you can still browse any location on the map."
+          );
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
       );
     },
-    [fetchApproxIpLocation, triggerGuidedRoute]
+    [triggerGuidedRoute]
   );
 
   // Keep GPS live continuously in the background so the companion pin follows your device,
   // while NEVER pulling/redirecting the map camera back to you when browsing other places!
   useEffect(() => {
-    let cancelled = false;
-    // In App Mode, immediately resolve network location in parallel so the map opens
-    // on your live region right away instead of sitting on Assam waiting for GPS timeout.
-    if (isAppMode && !hasInitialGpsCenterRef.current) {
-      void fetchApproxIpLocation().then((approx) => {
-        if (cancelled || !approx) return;
-        setDeviceLocation((prev) => prev ?? approx);
-        if (!hasInitialGpsCenterRef.current) {
-          hasInitialGpsCenterRef.current = true;
-          setRecenterGpsNonce(Date.now());
-        }
-      });
-    }
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      return () => {
-        cancelled = true;
-      };
+      return;
     }
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -455,11 +384,8 @@ export function AssamTwin() {
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
-    return () => {
-      cancelled = true;
-      navigator.geolocation.clearWatch(watchId);
-    };
-  }, [isAppMode, fetchApproxIpLocation]);
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [isAppMode]);
 
   useEffect(() => {
     const controller = new AbortController();
